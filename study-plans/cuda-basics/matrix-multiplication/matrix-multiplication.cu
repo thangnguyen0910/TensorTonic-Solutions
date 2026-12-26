@@ -1,18 +1,18 @@
 #include <cuda_runtime.h>
 
 __global__ void matmul_kernel(const float* A, const float* B, float* C, int M, int N, int K) {
-    int j = blockIdx.x * blockDim.x + threadIdx.x;
-    int i = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockDim.x * blockIdx.x + threadIdx.x;
+    int row = blockDim.y * blockIdx.y + threadIdx.y;
 
-    if (i < M && j < N){
-        float val = 0;
+    if (row < M && col < N){
+        float value = 0;
         for (int k = 0; k < K; k++){
-            int idx_a = i * K + k;
-            int idx_b = k * N + j;
-            val += A[idx_a] * B[idx_b];
+            int idx_a = row * K + k;
+            int idx_b = k * N + col;
+            value += A[idx_a] * B[idx_b];
         }
-        int idx_c = i * N + j;
-        C[idx_c] = val;
+        int idx_c = row * N + col;
+        C[idx_c] = value;
     }
 }
 
