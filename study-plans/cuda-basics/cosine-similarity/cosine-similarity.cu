@@ -14,8 +14,8 @@ __global__ void cosine_partials_kernel(const float* A, const float* B, double* s
     double a_squared = 0;
     double b_squared = 0;
     for (int i = idx; i < N; i += blockDim.x * gridDim.x){
-        double a = A[idx];
-        double b = B[idx];
+        double a = A[i];
+        double b = B[i];
         dot_prod += a * b;
         a_squared += a * a;
         b_squared += b * b;
