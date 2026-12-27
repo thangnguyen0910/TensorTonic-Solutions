@@ -4,7 +4,7 @@ def compute_gradient(values: torch.Tensor) -> torch.Tensor:
     """
     Returns a float32 gradient tensor with the same shape as values.
     """
-    x = values.detach().clone().requires_grad_(True)
-    y = (x ** 3 + 2 * x).sum()
+    values.requires_grad_(True)
+    y = (values ** 3 + 2 * values).sum()
     y.backward()
-    return x.grad
+    return values.grad
