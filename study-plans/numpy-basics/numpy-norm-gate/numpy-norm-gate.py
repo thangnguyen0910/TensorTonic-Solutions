@@ -8,5 +8,4 @@ def norm_gate(X: list, W: list, threshold: float) -> np.ndarray:
     W = np.asarray(W, dtype = np.float64)
 
     Z = X @ W 
-    Y = np.where(np.linalg.norm(Z, axis = 1, keepdims = True) >= threshold, Z, 0)
-    return Y
+    return np.where(np.linalg.norm(Z, axis = 1, keepdims = True) >= threshold, Z, 0)
