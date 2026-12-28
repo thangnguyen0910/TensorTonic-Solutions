@@ -1,45 +1,50 @@
 #include <cuda_runtime.h>
 #include <math.h>
 
-__global__ void reduce_sq_sum(const float* input, float* sumv, int N) {
-    __shared__ float s[256];
-    int tid = threadIdx.x;
+constexpr int MAX_BLOCKS = 1024;
+
+__global__ void reduce_sq_sum(const float* input, double* sumv, int N) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    float value = 0;
-    if (idx < N){
-        value = input[idx] * input[idx];
+    int tid = threadIdx.x;
+    int stride = blockDim.x * gridDim.x;
+    __shared__ double s[256];
+    double value = 0;
+    for (int i = idx; i < N; i += stride){
+        value += input[i] * input[i];
     }
     s[tid] = value;
     __syncthreads();
-
     for (int st = blockDim.x >> 1; st > 0; st >>= 1){
         if (tid < st){
             s[tid] += s[tid + st];
         }
         __syncthreads();
     }
-
     if (tid == 0){
-        atomicAdd(sumv, s[0]);
+        sumv[0] = rsqrtf(s[0]);
     }
+    
 }
 
-__global__ void divide_by_sqrt(const float* input, float* output, const float* sumv, int N) {
-    int idx = blockDim.x * blockIdx.x + threadIdx.x;
-    float denominator = sqrt(*sumv);
-    if (idx < N){
-        output[idx] = input[idx] / denominator;
+__global__ void divide_by_sqrt(const float* input, float* output, const double* sumv, int N) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int stride = blockDim.x * gridDim.x;
+    for (int i = idx; i < N; i += stride){
+        output[i] = input[i] * (*sumv);
     }
 }
 
 extern "C" void solve(const float* input, float* output, int N) {
-    float* d_sum;
-    cudaMalloc(&d_sum, sizeof(float));
-    cudaMemset(d_sum, 0, sizeof(float));
+    double* d_sum;
+    cudaMalloc(&d_sum, sizeof(double));
+    cudaMemset(d_sum, 0, sizeof(double));
 
     int threads = 256;
     int blocks = (N + threads - 1) / threads;
-    reduce_sq_sum<<<blocks, threads>>>(input, d_sum, N);
+    if (blocks > MAX_BLOCKS){
+        blocks = MAX_BLOCKS;
+    }
+    reduce_sq_sum<<<1, threads>>>(input, d_sum, N);
     divide_by_sqrt<<<blocks, threads>>>(input, output, d_sum, N);
 
     cudaDeviceSynchronize();
