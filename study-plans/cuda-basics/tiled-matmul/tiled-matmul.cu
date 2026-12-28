@@ -3,32 +3,23 @@
 #define TILE_DIM 16
 
 __global__ void tiled_matmul_kernel(const float* A, const float* B, float* C, int M, int N, int K) {
-    __shared__ float As[TILE_DIM][TILE_DIM];
-    __shared__ float Bs[TILE_DIM][TILE_DIM];
+    __shared__ float Asub[TILE_DIM][TILE_DIM];
+    __shared__ float Bsub[TILE_DIM][TILE_DIM];
 
-    int tx = threadIdx.x;
-    int ty = threadIdx.y;
-    int col = blockIdx.x * TILE_DIM + threadIdx.x;
     int row = blockIdx.y * TILE_DIM + threadIdx.y;
+    int col = blockIdx.x * TILE_DIM + threadIdx.x;
     float value = 0;
-    // slides along K cols
-    for (int t = 0; t < K; t += TILE_DIM){
-        int a_col = t + tx;
-        int b_row = t + ty;
-        float value_a = 0;
-        float value_b = 0;
-        if (row < M && a_col < K){
-            value_a = A[row * K + a_col]; // read from HBM
-        }
-        if (b_row < K && col < N){
-            value_b = B[b_row * N + col]; // read from HBM
-        }
-        As[ty][tx] = value_a;
-        Bs[ty][tx] = value_b;
+    int numTiles = (K + TILE_DIM - 1) / TILE_DIM;
+
+    for (int t = 0; t < numTiles; t++){
+        int aCol = t * TILE_DIM + threadIdx.x;
+        int bRow = t * TILE_DIM + threadIdx.y;
+        Asub[threadIdx.y][threadIdx.x] = (row < M && aCol < K) ? A[row * K + aCol] : 0;
+        Bsub[threadIdx.y][threadIdx.x] = (bRow < K && col < N) ? B[bRow * N + col] : 0;
         __syncthreads();
 
         for (int k = 0; k < TILE_DIM; k++){
-            value += As[ty][k] * Bs[k][tx];
+            value += Asub[threadIdx.y][k] * Bsub[k][threadIdx.x];
         }
         __syncthreads();
     }
