@@ -8,5 +8,3 @@ def scale_cols(data: list, weights: list) -> np.ndarray:
     weights = np.asarray(weights, dtype = np.float64)[np.newaxis, :]
 
     return data * weights
-
-    
