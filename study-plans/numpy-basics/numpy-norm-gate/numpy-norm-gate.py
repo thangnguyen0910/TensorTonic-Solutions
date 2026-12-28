@@ -6,6 +6,6 @@ def norm_gate(X: list, W: list, threshold: float) -> np.ndarray:
     """
     X = np.asarray(X, dtype = np.float64)
     W = np.asarray(W, dtype = np.float64)
-
     Z = X @ W 
+
     return np.where(np.linalg.norm(Z, axis = 1, keepdims = True) >= threshold, Z, 0)
