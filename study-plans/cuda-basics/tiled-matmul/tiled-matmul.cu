@@ -8,23 +8,32 @@ __global__ void tiled_matmul_kernel(const float* A, const float* B, float* C, in
 
     int tx = threadIdx.x;
     int ty = threadIdx.y;
-    int col = blockIdx.x * TILE_DIM + tx;
-    int row = blockIdx.y * TILE_DIM + ty;
-
+    int col = blockIdx.x * TILE_DIM + threadIdx.x;
+    int row = blockIdx.y * TILE_DIM + threadIdx.y;
     float value = 0;
+    // slides along K cols
     for (int t = 0; t < K; t += TILE_DIM){
         int a_col = t + tx;
         int b_row = t + ty;
-        As[ty][tx] = (row < M && a_col < K) ? A[(size_t)row * K + a_col] : 0;
-        Bs[ty][tx] = (b_row < K && col < N) ? B[(size_t)b_row * N + col] : 0;
+        float value_a = 0;
+        float value_b = 0;
+        if (row < M && a_col < K){
+            value_a = A[row * K + a_col]; // read from HBM
+        }
+        if (b_row < K && col < N){
+            value_b = B[b_row * N + col]; // read from HBM
+        }
+        As[ty][tx] = value_a;
+        Bs[ty][tx] = value_b;
         __syncthreads();
+
         for (int k = 0; k < TILE_DIM; k++){
             value += As[ty][k] * Bs[k][tx];
         }
         __syncthreads();
     }
     if (row < M && col < N){
-        C[(size_t)row * N + col] = value;
+        C[row * N + col] = value;
     }
 }
 
