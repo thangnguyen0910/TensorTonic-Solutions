@@ -1,23 +1,22 @@
 #include <cuda_runtime.h>
 #include <math.h>
 
-__global__ void compute_rms_kernel(const float* input, double* rms_vals, int M, int N, float eps){
+__global__ void rms_norm_row_kernel(const float* input, double* rms_rows, int M, int N, float eps){
     __shared__ double s[256];
-    int tid = threadIdx.x;
-    int rowNum = blockIdx.x;
-
-    if (rowNum >= M){
+    int curRow = blockIdx.x;
+    if (curRow >= M){
         return;
     }
-    const float* row = input + (size_t)rowNum * N;
-    double value = 0.0f;
-    for (int j = tid; j < N; j += blockDim.x) {
-        double v = row[j];
-        value += v * v;
+    int tid = threadIdx.x;
+    double value = 0;
+    
+    for (int j = tid; j < N; j += blockDim.x){
+        int cur_idx = curRow * N + j;
+        double x = input[cur_idx];
+        value += (x * x);
     }
     s[tid] = value;
     __syncthreads();
-
     for (int st = blockDim.x >> 1; st > 0; st >>= 1){
         if (tid < st){
             s[tid] += s[tid + st];
@@ -25,33 +24,29 @@ __global__ void compute_rms_kernel(const float* input, double* rms_vals, int M, 
         __syncthreads();
     }
     if (tid == 0){
-        double final_ans = (s[0] / N) + eps;
-        rms_vals[rowNum] = 1 / sqrt(final_ans);
+        rms_rows[curRow] = rsqrt((s[0] / N) + eps);
     }
 }
-
-__global__ void rms_norm_kernel(const float* input, double* rms_vals, const float* gamma, float* output, int M, int N, float eps) {
-    int tid = threadIdx.x;
-    int rowNum = blockIdx.x;
-    if (rowNum >= M){
+__global__ void rms_norm_kernel(const float* input, const float* gamma, float* output, int M, int N, double* rms_rows) {
+    int curRow = blockIdx.x;
+    if (curRow >= M){
         return;
     }
-
-    const float* row = input + (size_t)rowNum * N;
-    float* out = output + (size_t)rowNum * N;
-    double rms_value = rms_vals[rowNum];
+    int tid = threadIdx.x;
+    
     for (int j = tid; j < N; j += blockDim.x){
-        out[j] = (row[j] * rms_value) * gamma[j];
+        int cur_idx = curRow * N + j;
+        output[cur_idx] = (input[cur_idx] * rms_rows[curRow]) * gamma[j];
     }
 }
 
 extern "C" void solve(const float* input, const float* gamma, float* output, int M, int N, float eps) {
     int threads = 256;
     dim3 blocks(M);
-    double *rms_vals = nullptr;
-    cudaMalloc(&rms_vals, M * sizeof(double));
-    compute_rms_kernel<<<blocks, threads>>>(input, rms_vals, M, N, eps);
-    rms_norm_kernel<<<blocks, threads>>>(input, rms_vals, gamma, output, M, N, eps);
+    double* rms_rows = nullptr;
+    cudaMalloc(&rms_rows, M * sizeof(double));
+    rms_norm_row_kernel<<<blocks, threads>>>(input, rms_rows, M, N, eps);
+    rms_norm_kernel<<<blocks, threads>>>(input, gamma, output, M, N, rms_rows);
     cudaDeviceSynchronize();
-    cudaFree(rms_vals);
+    cudaFree(rms_rows);
 }
