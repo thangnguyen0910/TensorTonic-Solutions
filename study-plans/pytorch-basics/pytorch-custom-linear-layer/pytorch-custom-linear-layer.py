@@ -11,4 +11,5 @@ class CustomLinear(nn.Module):
         """
         Returns a float32 tensor of shape (batch, out_features).
         """
-        return x @ self.weight.T + self.bias
+        y = x @ self.weight.T + self.bias 
+        return y
