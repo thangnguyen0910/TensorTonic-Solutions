@@ -1,69 +1,47 @@
 #include <cuda_runtime.h>
 
-__global__ void block_mean_kernel(const float* input, float* partials_mean, int N){
+__global__ void mean_kernel(const float* input, float* mean_out, int N){
     __shared__ float s[256];
-    
-    int tid = threadIdx.x;
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int tid = threadIdx.x;
+    int stride = blockDim.x * gridDim.x;
     float value = 0;
-    if (idx < N){
-        value = input[idx] / N;
+    for (int i = idx; i < N; i += stride){
+        value += (input[i]/ N);
     }
     s[tid] = value;
     __syncthreads();
 
     for (int st = blockDim.x >> 1; st > 0; st >>= 1){
         if (tid < st){
-            s[tid] += s[tid + st]; 
+            s[tid] += s[tid + st];
         }
         __syncthreads();
     }
     if (tid == 0){
-        partials_mean[blockIdx.x] = s[0];
+        mean_out[0] = s[0];
     }
 }
-
-__global__ void combine_kernel(const float* input, float* partials, float* out, int M){
+__global__ void mean_variance_kernel(const float* input, float* mean_out, float* var_out, int N) {
     __shared__ float s[256];
-    int tid = threadIdx.x;
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    float value = 0;
-    for (int i = tid; i < M; i += blockDim.x){
-        value += partials[i];
-    }
-    s[tid] = value;
-    __syncthreads();
-    for (int st = blockDim.x >> 1; st > 0; st >>= 1){
-        if (tid < st){
-            s[tid] += s[tid + st]; 
-        }
-        __syncthreads();
-    }
-    if (tid == 0){
-        out[0] = s[0];
-    }
-}
-
-__global__ void block_variance_kernel(const float* input, float *mean_out, float* partials_vars, int N){
-    __shared__ float s[256];
-    
     int tid = threadIdx.x;
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int stride = blockDim.x * gridDim.x;
     float value = 0;
-    if (idx < N){
-        value = ((input[idx] - (*mean_out)) * (input[idx] - (*mean_out)) ) / N;
+    for (int i = idx; i < N; i += stride){
+        value += ((input[i] - (*mean_out)) * (input[i] - (*mean_out))) / N;
     }
     s[tid] = value;
     __syncthreads();
 
     for (int st = blockDim.x >> 1; st > 0; st >>= 1){
         if (tid < st){
-            s[tid] += s[tid + st]; 
+            s[tid] += s[tid + st];
         }
         __syncthreads();
     }
     if (tid == 0){
-        partials_vars[blockIdx.x] = s[0];
+        var_out[0] = s[0];
     }
 }
 
@@ -73,16 +51,7 @@ extern "C" void solve(const float* input, float* mean_out, float* var_out, int N
     int blocks = (N + threads - 1) / threads;
     cudaMemset(mean_out, 0, sizeof(float));
     cudaMemset(var_out, 0, sizeof(float));
-    float* partials_mean = nullptr;
-    float* partials_vars = nullptr;
-    cudaMalloc(&partials_mean, blocks * sizeof(float));
-    cudaMalloc(&partials_vars, blocks * sizeof(float));
-    
-    block_mean_kernel<<<blocks, threads>>>(input, partials_mean, N);
-    combine_kernel<<<1, 256>>>(input, partials_mean, mean_out, blocks);
-    block_variance_kernel<<<blocks, threads>>>(input, mean_out, partials_vars, N);
-    combine_kernel<<<1, 256>>>(input, partials_vars, var_out, blocks);
+    mean_kernel<<<1, threads>>>(input, mean_out, N);
+    mean_variance_kernel<<<1, threads>>>(input, mean_out, var_out, N);
     cudaDeviceSynchronize();
-    cudaFree(partials_mean);
-    cudaFree(partials_vars);
 }
