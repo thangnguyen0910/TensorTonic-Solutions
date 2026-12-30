@@ -2,64 +2,50 @@
 #include <math.h>
 #include <float.h>
 
-constexpr int THREADS = 256;
-
-__device__ void combine(float& m, float& s, float m2, float s2) {
-    if (m2 == -FLT_MAX) return;                 
-    if (m  == -FLT_MAX) { m = m2; s = s2; return; }
-    float mn = fmaxf(m, m2);
-    s = s * expf(m - mn) + s2 * expf(m2 - mn);
-    m = mn;
-}
-
-__device__ void block_reduce_online(float& max_value, float& total, float* max_partials, float* sum_partials){
-    int tid = threadIdx.x;
-    max_partials[tid] = max_value;
-    sum_partials[tid] = total;
-    __syncthreads();
-    for (int st = blockDim.x >> 1; st > 0; st >>= 1){
-        if (tid < st){
-            float a_max = max_partials[tid];
-            float a_sum = sum_partials[tid];
-            combine(a_max, a_sum, max_partials[tid + st], sum_partials[tid + st]);
-            max_partials[tid] = a_max;
-            sum_partials[tid] = a_sum;
-        }
-        __syncthreads();
-    }
-    
-    max_value = max_partials[0];
-    total = sum_partials[0];
-    __syncthreads();
-}
-
 __global__ void cross_entropy_row_kernel(const float* logits, const int* target, float* loss, int B, int C) {
-    __shared__ float max_partials[THREADS];
-    __shared__ float sum_partials[THREADS];
-
-    int tid = threadIdx.x;
+    __shared__ float partial_sum[256];
+    __shared__ float partial_max[256];
     int rowNum = blockIdx.x;
     if (rowNum >= B){
         return;
     }
-    const float* row = logits + (size_t)rowNum * C;
-    float max_value = -FLT_MAX;
-    float total = 0;
 
-    for (int j = tid; j < C; j += blockDim.x){
-        float cur_value = row[j];
-        if (cur_value > max_value){
-            total = total * expf(max_value - cur_value) + 1.0f;
-            max_value = cur_value;
+    int tid = threadIdx.x;
+    float max_value = -FLT_MAX;
+    float sum_value = 0;
+    const float* row = logits + rowNum * C;
+    
+    for (int i = tid; i < C; i += blockDim.x){
+        if (row[i] > max_value){
+            sum_value = sum_value * expf(max_value - row[i]) + 1; 
+            max_value = row[i];
         } else {
-            total += expf(cur_value - max_value);
+            sum_value += expf(row[i] - max_value);
         }
     }
+    partial_sum[tid] = sum_value;
+    partial_max[tid] = max_value;
+    __syncthreads();
 
-    block_reduce_online(max_value, total, max_partials, sum_partials);
+    for (int st = blockDim.x >> 1; st > 0; st >>= 1){
+        if (tid < st){
+            float cur_max_value = partial_max[tid];
+            float other_max_value = partial_max[tid + st];
+            float cur_sum_value = partial_sum[tid];
+            float other_sum_value = partial_sum[tid + st];
+
+            float new_max = fmaxf(cur_max_value, other_max_value);
+            float new_sum = cur_sum_value * expf(cur_max_value - new_max) + other_sum_value * expf(other_max_value - new_max);
+
+            partial_max[tid] = new_max;
+            partial_sum[tid] = new_sum;
+        }
+        __syncthreads();
+    }
+
     if (tid == 0){
-        int t = target[rowNum];
-        atomicAdd(loss, logf(total) + max_value - row[t]);
+        int idx = target[rowNum];
+        atomicAdd(loss, logf(partial_sum[0]) + partial_max[0] - row[idx]);
     }
 }
 
