@@ -2,22 +2,22 @@
 #include <float.h>
 
 __global__ void max_pool_2d_kernel(const float* input, float* output, int H, int W, int kH, int kW, int sH, int sW) {
-    int row = blockIdx.y * blockDim.y + threadIdx.y; 
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
     int col = blockIdx.x * blockDim.x + threadIdx.x;
-    int outRow = floorf((H - kH) / sH) + 1; 
-    int outCol = floorf((W - kW) / sW) + 1;
 
-    if (row < outRow && col < outCol){
-        int outIdx = row * outCol + col;
+    int outputRow = ((H - kH) / sH) + 1;
+    int outputCol = ((W - kW) / sW) + 1;
+
+    if (row < outputRow && col < outputCol){
         float value = -FLT_MAX;
-        for (int a = 0; a < kH; a++){
+        for (int a = 0; a < kH; a++) {
             for (int b = 0; b < kW; b++){
-                int idx = (row * sH + a) * W + (col * sW + b);
-                value = fmaxf(value, input[idx]);
+                int inputIdx = (row * sH + a) * W + (col * sW + b);
+                value = fmaxf(input[inputIdx], value);
             }
         }
-        output[outIdx] = value;
-    }   
+        output[row * outputCol + col] = value;
+    }
 }
 
 extern "C" void solve(const float* input, float* output, int H, int W, int kH, int kW, int sH, int sW) {
