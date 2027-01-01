@@ -10,8 +10,8 @@ __global__ void conv2d_kernel(const float* input, const float* kernel, float* ou
     int col0 = blockIdx.x * TILE_W;
     extern __shared__ float tiles[];
     
-    for (int r = threadIdx.y; r < tileH; r++){
-        for (int c = threadIdx.x; c < tileW; c++){
+    for (int r = threadIdx.y; r < tileH; r += TILE_H){
+        for (int c = threadIdx.x; c < tileW; c += TILE_W){
             int cur_row = row0 + r;
             int cur_col = col0 + c;
             
