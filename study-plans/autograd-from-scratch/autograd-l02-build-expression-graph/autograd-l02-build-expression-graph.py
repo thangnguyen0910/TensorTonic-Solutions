@@ -12,13 +12,13 @@ def build_expression_graph(leaves: list, operations: list) -> tuple:
             "op": "",
             "parents": [],
         }
-        d[leave["id"]] = new_node 
+        d[leave["id"]] = new_node["data"] 
         ans.append(new_node)
 
     for operation in operations:
         new_data = 0 
-        left_val = d[operation["left"]]["data"]
-        right_val = d[operation["right"]]["data"]
+        left_val = d[operation["left"]]
+        right_val = d[operation["right"]]
         if operation["op"] == "+":
             new_data = left_val + right_val 
         elif operation["op"] == "*":
@@ -31,6 +31,6 @@ def build_expression_graph(leaves: list, operations: list) -> tuple:
             "parents": [operation["left"], operation["right"]]
         }
         ans.append(new_node)
-        d[operation["id"]] = new_node
+        d[operation["id"]] = new_data
 
     return (ans, ans[-1]["id"])
